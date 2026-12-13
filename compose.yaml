@@ -1,0 +1,38 @@
+# Self-hosted PR-Agent as a GitHub App, plus the review check hook.
+# The image is upstream's, unmodified; change the version in both places below.
+services:
+  pr-agent:
+    image: pr-agent:github_app-v0.48.0
+    build:
+      context: https://github.com/the-pr-agent/pr-agent.git#v0.48.0
+      dockerfile: docker/Dockerfile
+      target: github_app
+    container_name: pr-agent
+    restart: unless-stopped
+    mem_limit: 900m
+    ports:
+      # Local only: put an HTTPS reverse proxy in front for GitHub's webhooks.
+      - "127.0.0.1:52150:3000"
+    environment:
+      # One worker: review tasks and push de-duplication live in the process, so a
+      # second worker would not see (or cancel) a review running in the first.
+      GUNICORN_WORKERS: "1"
+      PYTHONPATH: /opt/pr-agent-hooks:/app
+      # Push reviews are incremental: only commits since the last review, not the whole PR.
+      # A full review of this PR ran the model's reasoning into the output cap with no answer.
+      GITHUB_APP__PUSH_COMMANDS: '["/review -i"]'
+      # Without an output cap the provider applies a small default that reasoning can
+      # consume entirely, returning no content; 32768 leaves room for the answer.
+      CONFIG__MAX_OUTPUT_TOKENS: "32768"
+      # The provider honours "minimal" with a small reasoning budget, but a 49k-token
+      # review prompt still spent the whole 32768-token cap on reasoning and returned
+      # no content (finish_reason "length") on PR #3. "none" measured 0 reasoning
+      # tokens; it is now the setting, not the fallback.
+      CONFIG__REASONING_EFFORT: "none"
+      # OpenCode Go refuses a request without a session header; LiteLLM does not send one.
+      OPENAI_CUSTOM_HEADERS: |
+        x-opencode-session: pr-agent-github-app
+        User-Agent: pr-agent/0.48.0
+    volumes:
+      - ./secrets/.secrets.toml:/app/pr_agent/settings_prod/.secrets.toml:ro
+      - ./hooks:/opt/pr-agent-hooks:ro

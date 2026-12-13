@@ -1,0 +1,52 @@
+{
+  "name": "deep-reviewer",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "packageManager": "npm@10.9.8",
+  "scripts": {
+    "build": "tsc --noEmit",
+    "test": "npm run -s test:diff && npm run -s test:tools && npm run -s test:export && npm run -s test:client && npm run -s test:check && npm run -s test:findings && npm run -s test:loop && npm run -s test:review && npm run -s test:corpus && npm run -s test:split && npm run -s test:arms && npm run -s test:score && npm run -s test:benchmark-cli && npm run -s test:index-store && npm run -s test:index-test-path && npm run -s test:index-points && npm run -s test:index-sources && npm run -s test:index-symbols && npm run -s test:index-edges && npm run -s test:index-build && npm run -s test:index-cargo && npm run -s test:index-rust && npm run -s test:index-context && npm run -s test:index-tools && npm run -s test:index-cli && npm run -s test:index-labeler && npm run -s test:index-eval",
+    "test:diff": "tsx test/diff.test.ts",
+    "test:tools": "tsx test/tools.test.ts",
+    "test:export": "tsx test/export.test.ts",
+    "test:client": "tsx test/client.test.ts",
+    "test:check": "tsx test/check.test.ts",
+    "test:findings": "tsx test/findings.test.ts",
+    "test:loop": "tsx test/loop.test.ts",
+    "test:review": "tsx test/review.test.ts",
+    "test:corpus": "tsx test/corpus.test.ts",
+    "test:split": "tsx test/split.test.ts",
+    "test:arms": "tsx test/arms.test.ts",
+    "test:score": "tsx test/score.test.ts",
+    "test:benchmark-cli": "tsx test/benchmark-cli.test.ts",
+    "test:index-store": "tsx test/index-store.test.ts",
+    "test:index-test-path": "tsx test/index-test-path.test.ts",
+    "test:index-points": "tsx test/index-points.test.ts",
+    "test:index-sources": "tsx test/index-sources.test.ts",
+    "test:index-symbols": "tsx test/index-symbols.test.ts",
+    "test:index-edges": "tsx test/index-edges.test.ts",
+    "test:index-build": "tsx test/index-build.test.ts",
+    "test:index-cargo": "tsx test/index-cargo.test.ts",
+    "test:index-rust": "tsx test/index-rust.test.ts",
+    "test:index-context": "tsx test/index-context.test.ts",
+    "test:index-tools": "tsx test/index-tools.test.ts",
+    "test:index-cli": "tsx test/index-cli.test.ts",
+    "test:index-labeler": "tsx test/index-labeler.test.ts",
+    "test:index-eval": "tsx test/index-eval.test.ts"
+  },
+  "dependencies": {
+    "picomatch": "^4.0.7",
+    "tree-sitter": "0.22.4",
+    "tree-sitter-rust": "0.24.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.5",
+    "@types/picomatch": "^4.0.3",
+    "tsx": "^4.23.15",
+    "typescript": "^5.9.3"
+  }
+}

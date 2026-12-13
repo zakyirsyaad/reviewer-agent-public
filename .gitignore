@@ -1,0 +1,8 @@
+# Real credentials never enter this repo; see config/secrets.example.toml.
+secrets/
+*.env
+*.bak
+*.pem
+__pycache__/
+node_modules/
+deep-reviewer/benchmark/data/

@@ -1,0 +1,13 @@
+[Unit]
+Description=Forward PR-Agent webhook port to the Oracle host
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=ubuntu
+ExecStart=/usr/bin/ssh -N -i /home/ubuntu/.ssh/pr-agent-tunnel -o BatchMode=yes -o ExitOnForwardFailure=yes -o ServerAliveInterval=30 -o ServerAliveCountMax=3 -L 127.0.0.1:52150:127.0.0.1:52150 tunnel-user@vps-address
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
