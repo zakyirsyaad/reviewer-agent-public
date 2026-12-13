@@ -1,79 +1,124 @@
 # reviewer-agent
 
-Automatic pull request reviews: a self-hosted [PR-Agent](https://github.com/the-pr-agent/pr-agent)
-GitHub App, with a progress check on every PR. It talks straight to the model provider and has no
-dependency on any other project.
+Self-hosted automatic pull request review. A pinned, unmodified [PR-Agent](https://github.com/the-pr-agent/pr-agent)
+GitHub App posts reviews and a progress check on every PR, plus `deep-reviewer/`, a repo-aware review
+agent and its benchmark.
 
-This repo holds only what is ours. The image is upstream's, unmodified, pinned in `compose.yaml`:
+## Two parts
 
-| Path | What it is |
+| | Status | What it is |
+|---|---|---|
+| `pr-agent` service | Production | PR-Agent behind a GitHub App, with a "PR Agent - Review" check run, latest-wins on push, and incremental reviews |
+| `deep-reviewer/` | Experimental | A review agent with a TypeScript/Rust repo index, a 60k context bundle, and a benchmark. Not deployed; its quality gate has not passed |
+
+The `pr-agent` service is the part that runs today. `deep-reviewer/` is the reason this repository exists
+as more than a deployment wrapper, but it is not a drop-in replacement for a hosted reviewer: measured
+on a five-PR benchmark it recalls roughly a third to a half of Greptile's reported issues, so it is
+shipped as an agent core and a benchmark, not as a service.
+
+## Architecture
+
+```
+GitHub App ──webhook──► public VPS (nginx)
+                          │ SSH tunnel, loopback only
+                          ▼
+                     Oracle host ── docker compose
+                          │
+                          ▼
+                     container pr-agent ──► model provider (OpenAI-compatible)
+                          ├── settings/secrets mount
+                          └── hooks/sitecustomize.py (check run, latest-wins, verdict)
+```
+
+The image is upstream's, pinned in `compose.yaml`; nothing is patched. Two mounts carry all customisation:
+the settings file and the `hooks/` module.
+
+## Repository layout
+
+| Path | Purpose |
 |---|---|
-| `compose.yaml` | Builds and runs PR-Agent v0.48.0 on `127.0.0.1:52150` |
-| `config/secrets.example.toml` | All settings: provider, model, effort, streaming |
-| `hooks/sitecustomize.py` | Adds the "PR Agent - Review" check run without changing the image |
+| `compose.yaml` | Pinned PR-Agent image and the service definition |
+| `config/secrets.example.toml` | Every setting: provider, model, effort, streaming |
+| `hooks/sitecustomize.py` | Check run, latest-wins, and verdict without touching the image |
 | `scripts/register_app.py` | Turns a GitHub App manifest code into `secrets/.secrets.toml` |
-| `scripts/probe_model.py` | Checks the configured model is served and honours `reasoning_effort` |
+| `scripts/probe_model.py` | Checks a model id is served and honours `reasoning_effort` |
 | `deploy/pr-agent-tunnel.service` | Forwards the webhook port from the public VPS to the Oracle host |
-| `deep-reviewer/` | A repo-aware review agent, its repo index, and its benchmark, not deployed yet |
+| `deep-reviewer/` | Repo index, review agent, and benchmark |
 | `config/deep-reviewer.env.example` | Documents `secrets/model.env` for `deep-reviewer/` |
 
-The model is `deepseek-v4.1-flash` on OpenCode Go, effort `max`, streaming.
+## Quick start
 
-## Setup
-
-1. **Register a GitHub App** with a webhook URL pointing at this service (HTTPS, proxied to
-   `127.0.0.1:52150`, path `/api/v1/github_webhooks`).
-   - Permissions: Pull requests read & write, Issues read & write, Contents read, Checks read &
-     write, Metadata read.
+1. **Register a GitHub App** with a webhook URL for this service:
+   - Permissions: Pull requests read & write, Issues read & write, Contents read, Checks read & write,
+     Metadata read.
    - Events: Pull request, Issue comment, Push.
-2. **Write the settings file**, either way:
-   - Registered through a manifest: `PROVIDER_KEY=... python3 scripts/register_app.py <code>`
-   - Registered by hand: copy `config/secrets.example.toml` to `secrets/.secrets.toml`, fill it in,
-     then `sudo chown 10001:10001 secrets/.secrets.toml && sudo chmod 400 secrets/.secrets.toml`.
+2. **Write the settings file**, by manifest (`PROVIDER_KEY=... python3 scripts/register_app.py <code>`)
+   or by hand (copy `config/secrets.example.toml`, fill it, then set mode 400 and owner UID 10001).
 3. **Start it:** `docker compose up -d --build`
-4. **Check it:** `curl -s http://127.0.0.1:52150/` should answer, and a new PR should show
-   "PR Agent - Review" in its checks. Pick the repos under the App's installation settings.
+4. **Verify:** `curl -s http://127.0.0.1:52150/` answers, and a new PR shows "PR Agent - Review" in its
+   checks. Pick repositories under the App's installation settings.
 
-Stop it with `docker compose stop`. `restart: unless-stopped` keeps a stopped container down across
-reboots.
+Network layout, the tunnel, upgrades and the secret layout are in [docs/deployment.md](docs/deployment.md).
 
-## Changing the model
+## Model and effort
 
-Edit `model`, `fallback_models` and `additional_reasoning_effort_models` in `secrets/.secrets.toml`
-(all three name the model), plus `api_base` and `force_streaming_api_base_substrings` for a new
-provider, then `docker compose restart`. Mirror the change in the example file. PR-Agent sends
-`reasoning_effort` only to models listed in `additional_reasoning_effort_models`.
+The provider is OpenCode Go with `deepseek-v4.1-flash`. The service runs with `reasoning_effort: none`
+and a 32,768-token output cap. The setting is deliberate: with `minimal` reasoning, a large review
+prompt spent the whole output budget on reasoning and returned no content, which surfaced as a failed
+review. `none` returns content reliably; reviews of a 49k-token diff complete in under a minute.
 
-OpenCode Go also requires the `OPENAI_CUSTOM_HEADERS` block in `compose.yaml`. It sends the
-`x-opencode-session` header that LiteLLM does not add, and Go rejects requests without it.
+Changing the model means editing `model`, `fallback_models`, `additional_reasoning_effort_models`,
+`api_base` and `force_streaming_api_base_substrings` in `secrets/.secrets.toml`, mirroring the change in
+the example file, then `docker compose restart`. `scripts/probe_model.py` proves an id before a switch;
+it is not a test and spends quota.
 
-`scripts/probe_model.py` reads `secrets/model.env` and proves an id before you switch: a catalogue
-can list a model that does not answer, so read the reply. It is not a test and spends quota.
+## deep-reviewer
 
-## Upgrading PR-Agent
+`deep-reviewer/` is a reviewer that reads a repository, not just the diff:
 
-Change the version in `image:` and `build.context` together, rebuild, and watch one real review.
-`hooks/sitecustomize.py` wraps `PRReviewer.run` and uses the private `_upsert_check_run`, so an
-upstream rename turns the check off (the review itself keeps working, and the log says why).
+- an index of files, symbols, imports and edges for TypeScript, TSX and Rust;
+- a context bundle assembled from the changed symbols and their neighbours, bounded at 60k characters;
+- a find/verify agent that only reports findings it can confirm against the code;
+- a benchmark: replay points built from historical PR commits, with an index score and a review score.
+
+Benchmark status: the index reaches 3/5 on its dev set and 2/5 on its hold-out against a 4/5 gate; the
+T1 review proxy recalls 36–50% of a hosted reviewer's threads. The agent core is usable and tested; the
+service is not built.
+
+```bash
+cd deep-reviewer
+npm ci
+npm test
+npm run -s build
+```
+
+The benchmark itself needs a labelled corpus and provider credentials, described in
+`docs/reviewer-agent-overview.md` and the design documents it references.
 
 ## Tests
 
 ```bash
 python3 hooks/test_review_check.py
 python3 scripts/test_register_app.py
+cd deep-reviewer && npm test
 ```
 
-Both run offline, with no PR-Agent install, no account and no network.
+All are offline: no PR-Agent install, no account, no network, no model call.
 
-## Deployment
+## Documentation
 
-The container runs on the Oracle host `oracle-host`. The public VPS `vps-host` keeps the webhook
-endpoint and forwards `127.0.0.1:52150` to Oracle over an SSH tunnel
-(`deploy/pr-agent-tunnel.service`). The webhook URL, TLS and GitHub App stay on the public VPS, and
-port 52150 is never exposed on Oracle.
+- [docs/reviewer-agent-overview.md](docs/reviewer-agent-overview.md) — architecture, decision history,
+  evaluation results, and deployment options.
+- [docs/deployment.md](docs/deployment.md) — network layout, tunnel, upgrades, secrets.
 
-## Secrets
+## Limitations
 
-`secrets/` is git-ignored and must stay that way. It holds the provider key, the App's private key
-and the webhook secret. `secrets/model.env` holds the benchmark model settings;
-`secrets/.secrets.toml` is the rendered PR-Agent settings file, mode 400 owner 10001.
+- PR-Agent has no repository-wide retrieval; it reviews the diff plus repository rules, so cross-file
+  bugs can be missed.
+- Review output is a first pass; it needs human triage, and false positives occur.
+- One review runs at a time per container; large PRs take several minutes.
+- `deep-reviewer/` is not deployed and does not meet its quality gate.
+
+## License
+
+No license has been chosen yet. Until one is added, the default copyright applies.
