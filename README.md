@@ -110,6 +110,7 @@ All are offline: no PR-Agent install, no account, no network, no model call.
 - [docs/reviewer-agent-overview.md](docs/reviewer-agent-overview.md) — architecture, decision history,
   evaluation results, and deployment options.
 - [docs/deployment.md](docs/deployment.md) — network layout, tunnel, upgrades, secrets.
+- [docs/setup.md](docs/setup.md) — step-by-step install, both for a repository on the running service and for a new host.
 
 ## Limitations
 
